@@ -1,6 +1,6 @@
 # Hollow House — design notes
 
-Last updated: 2026-10-23
+Last updated: 2026-10-25
 
 ## Current state
 - Eight ghosts, six evidence types, each ghost leaves exactly three.
@@ -72,6 +72,32 @@ Two separate knobs, both hard-coded at present:
 2. Slower walking, longer patience, restless-phase events. Also take the room-finding power away from the EMF and thermometer. Constants are in `startRound`, `movePlayer`, `endHunt` and the passive tool block in `update`.
 3. Sound, as its own branch.
 
+## Limits on hiding (brainstorm, 2026-10-25)
+At present a closet is a safe room: get in unseen and the hunt is beaten. Two proposed limits, which work well together. Nothing decided yet.
+
+### Time limit (breath)
+The stronger of the two, because it turns hiding into a timing gamble: you hear the ghost pass and must decide whether to get out now or hold on.
+- **When breath runs out:** a quiet forced exit is mild; a **gasp the ghost hears** gives the limit teeth; instant death would feel unfair. Leaning towards the gasp.
+- **Visible or not:** a meter is fair but repeats the countdown problem from the pacing notes. Alternative is diegetic cues: screen narrowing, trembling sprite, a heartbeat once there is sound.
+- **Length relative to a hunt:** longer than a hunt keeps closets a full escape; shorter (about 8 to 12 s against a roughly 20 s first hunt) means hiding only buys time and has to be combined with salt, running or a second closet. Leaning shorter.
+- **Refill:** yes, but slowly, so the player can't step out for a second and dive back in.
+
+### Limited uses
+Three possible framings:
+- **Per closet** (e.g. two uses each per night): makes the player think about the map and which closets are spent. Suits procgen, where closet placement varies. Risk: a house with only two closets runs dry.
+- **Per night** (e.g. three hides total): simpler, but reads as an abstract game resource rather than something happening in the house.
+- **The ghost learns:** no hard limit, but once you've hidden in a closet, the ghost checks it first on the next hunt. Reusing a closet becomes risky rather than impossible. Most atmospheric option; pressure comes from the ghost's behaviour and gives careful players something to read.
+
+### Together
+Breath limits each hide; uses (or ghost memory) limit how often hiding can be relied on in a night. Together they make closets one tool among several, so salt and fleeing matter more.
+
+**Preferred combination so far:** breath with an audible gasp, plus ghost memory instead of hard use counts. Most dread for the least UI.
+
+### As difficulty knobs
+- Easy: long breath, unlimited closets.
+- Normal: breath shorter than a hunt, ghost remembers closets.
+- Hard: short breath, gasp always heard, perhaps one use per closet.
+
 ## Open decisions
 
 ### Auto-logging may make it too easy (deferred)
@@ -82,6 +108,7 @@ Review all of the above together as candidate knobs for difficulty levels, e.g.:
 - Easy: auto-logging, long patience, slow hunts, closets always work.
 - Normal: manual journal, current patience and hunt curve.
 - Hard: manual journal, shorter patience, ghost can find a hidden player if it hunted in that room, Hollow lies more often, fewer free instruments.
+- Closet limits (breath, uses, ghost memory) are candidate knobs too; see Limits on hiding above.
 
 ### Later ideas
 - Sound (needs a tap to start audio on phones). See Pacing and creepiness above.
