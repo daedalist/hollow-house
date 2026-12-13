@@ -1,13 +1,14 @@
 # Hollow House — design notes
 
-Last updated: 2026-10-25
+Last updated: 2026-12-13
 
 ## Current state
 - Eight ghosts, six evidence types, each ghost leaves exactly three.
 - Instruments: EMF reader + thermometer are free agency issue; spirit box, UV torch, camera, writing book are purchased; salt line and hearth charm are consumables.
-- Evidence is **auto-logged** in the journal when an instrument observes it. Every logged piece pays $20 regardless of outcome; a correct name pays $100 plus an early-leave bonus.
+- Evidence is **auto-logged** in the journal when an instrument observes it. Every logged piece pays $20 regardless of outcome; a correct name pays $100 plus an early-leave bonus, measured when the player is out of the door.
 - Journal supports marking evidence as ruled out, which filters the ghost list.
 - Patience bar under the house; hunts get longer and faster each night. Closets hide the player if the ghost didn't see them enter. Every room has three throwable objects; the Poltergeist throws constantly, others rarely.
+- **Leaving is physical (decided 2026-12-13).** There is no flee button and the journal no longer ends the night. The journal records a named ghost (tap to write, tap again to rub out); the night ends when the player walks into the front door and pushes for 0.6 s (`EXIT_HOLD` in `src/house.js`). Named and right pays $100 plus the early bonus, named and wrong pays evidence only, no name counts as fled. The door works during a hunt. Open question: lock it during hunts, as a difficulty knob.
 - Camera follows the player (12×9 tile window). Touch: thumbstick on the canvas plus a USE button.
 
 ## Procedural houses (branch `procgen-houses`, 2026-10-23)
