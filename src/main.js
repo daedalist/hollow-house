@@ -1,6 +1,6 @@
 import './styles.css';
 import { EV, GHOSTS, TOOLS, T } from './data.js';
-import { house, setHouse, MARROW_LANE, isWall, isDoor, isCloset, roomAt, roomTiles, bfs } from './house.js';
+import { house, setHouse, MARROW_LANE, isWall, isDoor, isCloset, roomAt, roomTiles, bfs, frontDoor, pushingFrontDoor, EXIT_HOLD } from './house.js';
 import { generateHouse } from './procgen.js';
 import { rnd, pick } from './rng.js';
 import { isRuledOut, cycleMark } from './deduction.js';
@@ -61,7 +61,7 @@ function showHelp(back){
   o.innerHTML=`<div class="card help">
     <div class="eyebrow">Field manual</div><h2>How to play</h2>
     <h3>The job</h3>
-    <p>Each night you enter the house, find out which ghost is in it, and name it in your journal. A correct name pays $100 plus a bonus for leaving early. Every piece of evidence you log pays $20 even if you guess wrong or flee. Money carries over; instruments are kept; salt and charms are used up.</p>
+    <p>Each night you enter the house, find out which ghost is in it, and write its name in your journal, then walk back out through the front door. A correct name pays $100 plus a bonus for leaving early. Every piece of evidence you log pays $20 even if you name the wrong thing or leave without naming anything. Money carries over; instruments are kept; salt and charms are used up.</p>
     <h3>Moving about</h3>
     <ul>
       <li><b>Desktop:</b> <code>WASD</code> or arrow keys to walk · <code>E</code> or <code>Space</code> to use the equipped tool · <code>1</code>–<code>8</code> to switch tools · <code>J</code> for the journal.</li>
@@ -72,7 +72,7 @@ function showHelp(back){
     <h3>Instruments</h3>
     <ul class="tools">${tools}</ul>
     <h3>The journal</h3>
-    <p>Instruments log what they see automatically. Tap a line once to mark it as seen, twice to mark it <b>ruled out</b>; the list of ghosts shrinks either way. Ruling out is the trick when you can't afford every instrument: if the thermometer never drops below zero in its room, it is not one of the cold ghosts. Each ghost's note hints at how it behaves. Name a ghost to end the night.</p>
+    <p>Instruments log what they see automatically. Tap a line once to mark it as seen, twice to mark it <b>ruled out</b>; the list of ghosts shrinks either way. Ruling out is the trick when you can't afford every instrument: if the thermometer never drops below zero in its room, it is not one of the cold ghosts. Each ghost's note hints at how it behaves. Tap a ghost to write its name down; tap it again to rub it out. Nothing is final until you are out of the house.</p>
     <h3>Patience and the hunt</h3>
     <p>The bar under the house shows how patient the ghost is. It drains with time, faster while you stand in its room, and the spirit box costs a few seconds each use. When it empties the ghost hunts: the lantern gutters, the house shakes, and it walks the rooms toward you. A hunt lasts fifteen to thirty seconds and each night's hunts are a little longer and faster. If it reaches you, the night is over and you are dead.</p>
     <h3>Staying alive</h3>
@@ -80,7 +80,7 @@ function showHelp(back){
       <li><b>Closets.</b> The cupboards with brass handles; most rooms have one, some do not. Press USE on it to hide. If the ghost did not see you go in, it loses you and wanders until the hunt ends. If it did, it is still coming.</li>
       <li><b>Salt.</b> Lay a line in a doorway; a hunting ghost stops on it for three seconds.</li>
       <li><b>Hearth charm.</b> Burn one to restore thirty seconds of patience.</li>
-      <li><b>Flee.</b> You can leave at any time and keep your tools and evidence pay.</li>
+      <li><b>The front door.</b> It is in the wall where you came in. Walk into it and keep pushing for a moment to leave. That is the only way to end a night alive: with a name in the journal you are paid for it if it is right; with none you have fled, and keep your tools and evidence pay. It opens during a hunt too, if you can reach it.</li>
     </ul>
     <div class="actions"><button class="btn primary" id="bHelpBack">Back</button></div></div>`;
   $('bHelpBack').onclick=()=>{ o.hidden=true; back(); };
@@ -103,7 +103,7 @@ function startRound(){
   const basePat = Math.max(45, 95 - (S.round-1)*8) * (ghost.patience||1);
   G={ ghost, room, tiles, t:0, player:{x:sx+.5,y:sy+.5}, g:{x:home[0]+.5,y:home[1]+.5,tx:home[0],ty:home[1],wander:3,flicker:0},
       patience:basePat, patienceMax:basePat, hunting:false, huntT:0, hunts:0, path:[], pathT:0, stall:0,
-      tool:null, found:{}, shots:5, book:null, salts:[], uvPrints:null, boxAsked:0, dead:false, over:false, hidden:false, seen:false, lostT:0, throwT:6, objs:[] };
+      tool:null, found:{}, shots:5, book:null, salts:[], uvPrints:null, boxAsked:0, dead:false, over:false, hidden:false, seen:false, lostT:0, throwT:6, objs:[], named:null, exitT:0 };
   G.objs=spawnObjects();
   S.uses={salt:S.owned.salt||0, charm:S.owned.charm||0};
   if(ghost.ev.includes('uv')){ const doors=[]; for(const [x,y] of tiles) for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]) if(isDoor(x+dx,y+dy)) doors.push([x,y]); G.uvPrints=doors.length?pick(doors):pick(tiles); }
@@ -139,7 +139,6 @@ const stickEnd=e=>{ if(e.pointerId!==stick.id) return; stick.id=null; padDir=[0,
 cv.addEventListener('pointerup',stickEnd); cv.addEventListener('pointercancel',stickEnd);
 $('bUse2').addEventListener('pointerdown',e=>e.preventDefault());
 $('bUse').onclick=useTool; $('bUse2').addEventListener('click',useTool); $('bJournal').onclick=toggleJournal;
-$('bLeave').onclick=()=>{ if(G&&!G.over) endRound('fled'); };
 $('bHelp').onclick=()=>{ const wasShop=!$('ovShop').hidden; if(G&&!G.over) G.paused=true; showHelp(()=>{ if(G) G.paused=false; if(wasShop) showShop(); }); };
 
 // ---------- Tools ----------
@@ -151,7 +150,7 @@ function useTool(){
   const px=Math.floor(G.player.x), py=Math.floor(G.player.y);
   if(G.hidden){ G.hidden=false; say('You step out of the closet.',2); return; }
   if(isCloset(px,py)){ G.hidden=true; G.player.x=px+.5; G.player.y=py+.5; G.seen=G.hunting&&dist(G.player,G.g)<3.5; say(G.seen?'You hide. It saw you go in.':'You pull the closet door shut and hold your breath.',3); return; }
-  const t=G.tool; if(!t) { say('You brought nothing. Flee and buy a tool.'); return; }
+  const t=G.tool; if(!t) { say('You brought nothing. Leave by the front door and buy a tool.'); return; }
   const here=inGhostRoom();
   if(t==='box'){ G.boxAsked++; G.patience-=6;
     if(here && G.ghost.ev.includes('box') && Math.random()<0.65){ log('box'); say(pick(['"...leave..."','A voice, through static: "cold"','"...here... here..."','It says your name. You never gave it.']),4); }
@@ -188,15 +187,21 @@ function endHunt(){ G.hunting=false; G.patience=G.patienceMax*0.5; say('Silence.
 // ---------- Update ----------
 function movePlayer(dt){
   let dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0), dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
-  dx+=padDir[0]; dy+=padDir[1]; if(!dx&&!dy) return;
+  dx+=padDir[0]; dy+=padDir[1]; if(!dx&&!dy){ G.exitT=0; return; }
   const l=Math.hypot(dx,dy), mag=Math.min(1,l); dx/=l; dy/=l; const sp=4.2*dt*mag, r=0.3, p=G.player;
   const nx=p.x+dx*sp; if(!blocked(nx,p.y,r)) p.x=nx;
   const ny=p.y+dy*sp; if(!blocked(p.x,ny,r)) p.y=ny;
+  // leaning on the front door opens it
+  if(G.t>1 && pushingFrontDoor(house(),p.x,p.y,dx,dy,r)){
+    if(G.exitT===0) say(G.named?`The front door. "${G.named}" is in the journal.`:'The front door. You have named nothing yet.',2);
+    G.exitT+=dt; if(G.exitT>=EXIT_HOLD) leaveHouse();
+  } else G.exitT=0;
 }
 function blocked(x,y,r){ for(const [ox,oy] of [[-r,-r],[r,-r],[-r,r],[r,r]]) if(isWall(Math.floor(x+ox),Math.floor(y+oy))) return true; return false; }
 function update(dt){
   if(!G||G.over||G.paused) return; G.t+=dt; if(readTimer>0){readTimer-=dt; if(readTimer<=0) $('readout').textContent='';}
   if(!G.hidden) movePlayer(dt);
+  if(G.over) return;
   const p=G.player, g=G.g, here=inGhostRoom();
   updateObjects(dt);
   G.throwT-=dt; if(G.throwT<=0){ G.throwT=G.ghost.n==='Poltergeist'?rnd(2,5):rnd(14,30); throwSomething(); }
@@ -271,6 +276,13 @@ function draw(){
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){ const c=MAP[y][x];
     if(c==='#'){ ctx.fillStyle='#2a2330'; ctx.fillRect(x*T,y*T,T,T); ctx.fillStyle='#1b161f'; ctx.fillRect(x*T+2,y*T+2,T-4,T-4); }
     else { ctx.fillStyle=((x+y)&1)?'#3b2f27':'#352a23'; ctx.fillRect(x*T,y*T,T,T); if(c==='D'){ ctx.fillStyle='#5a4330'; ctx.fillRect(x*T+4,y*T+4,T-8,T-8);} if(c==='C'){ ctx.fillStyle='#4a3522'; ctx.fillRect(x*T+3,y*T+3,T-6,T-6); ctx.fillStyle='#2b1d12'; ctx.fillRect(x*T+T/2-1,y*T+5,2,T-10); ctx.fillStyle='#c9a34d'; ctx.fillRect(x*T+T/2-5,y*T+T/2-1,3,3); ctx.fillRect(x*T+T/2+2,y*T+T/2-1,3,3);} } }
+  // front door, set in the outer wall; it swings open as the player leans on it
+  { const [fx,fy]=frontDoor(), open=G?Math.min(1,G.exitT/EXIT_HOLD):0, dx=fx*T, dy=fy*T;
+    ctx.fillStyle='#0a0810'; ctx.fillRect(dx+3,dy,T-6,T-5);                       // the night outside
+    ctx.fillStyle='#6b4a2e'; ctx.fillRect(dx+3,dy,(T-6)*(1-open*0.8),T-5);         // the door leaf
+    ctx.fillStyle='#4a3220'; ctx.fillRect(dx+3,dy+T-9,(T-6)*(1-open*0.8),4);
+    ctx.strokeStyle='#c9a34d'; ctx.lineWidth=2; ctx.strokeRect(dx+3,dy+1,T-6,T-6); // brass frame
+    if(open<0.9){ ctx.fillStyle='#e2a94f'; ctx.beginPath(); ctx.arc(dx+3+(T-6)*(1-open*0.8)-5,dy+T/2-2,2.2,0,7); ctx.fill(); } }
   // room labels
   ctx.font='12px "IM Fell English SC", serif'; ctx.fillStyle='rgba(217,207,191,.35)'; ctx.textAlign='left';
   for(const r of ROOMS) ctx.fillText(r.n, r.x*T+4, r.y*T+13);
@@ -307,16 +319,19 @@ let marks={};
 function renderJournal(){
   const o=$('ovJournal'); Object.keys(G.found).forEach(k=>marks[k]='yes');
   const evs=Object.keys(EV).map(k=>{ const m=marks[k]; return `<button type="button" class="chip ${m==='yes'?'found':m==='no'?'ruled':''}" id="ev_${k}" data-ev="${k}">${m==='yes'?'✓ ':m==='no'?'✗ ':'· '}${EV[k].name}</button>`;}).join('');
-    const gs=GHOSTS.map(g=>{ const out=isRuledOut(g,marks); return `<button class="g ${out?'out':''}" data-g="${g.n}" ${out?'disabled':''}><b>${g.n}</b><small>${g.ev.map(e=>EV[e].short).join(' · ')}</small><small><i>${g.note}</i></small></button>`;}).join('');
+    const gs=GHOSTS.map(g=>{ const out=isRuledOut(g,marks); const sel=G.named===g.n; return `<button class="g ${out&&!sel?'out':''} ${sel?'named':''}" data-g="${g.n}" ${out&&!sel?'disabled':''} aria-pressed="${sel}"><b>${g.n}</b><small>${g.ev.map(e=>EV[e].short).join(' · ')}</small><small><i>${g.note}</i></small></button>`;}).join('');
   o.innerHTML=`<div class="card"><div class="eyebrow">Field journal · night ${S.round}</div><h2>What haunts ${house().name}?</h2>
-    <p>Tap a line once for <b>seen</b>, twice for <b>ruled out</b>, again to clear. Green is logged by your instruments. Name a ghost to end the night.</p>
+    <p>Tap a line once for <b>seen</b>, twice for <b>ruled out</b>, again to clear. Green is logged by your instruments. Tap a ghost to write its name down, then leave by the front door.</p>
+    <p class="stat">${G.named?`Named: <b>${G.named}</b>. Walk out the front door to call it in, or tap it again to rub it out.`:'No name written. Leaving now would be fleeing.'}</p>
     <div class="ev">${evs}</div><div class="ghosts">${gs}</div>
     <p style="margin-top:14px"><button class="btn" id="bClose">Back to the house</button></p></div>`;
   o.querySelectorAll('[data-ev]').forEach(c=>c.onclick=()=>{const k=c.dataset.ev; if(G.found[k]) return; marks[k]=cycleMark(marks[k]); renderJournal();});
-  o.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>guess(b.dataset.g));
+  o.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>writeName(b.dataset.g));
   $('bClose').onclick=toggleJournal;
 }
-function guess(name){ $('ovJournal').hidden=true; marks={}; endRound(name===G.ghost.n?'right':'wrong',name); }
+// Writing a name does not end the night; walking out of the front door does.
+function writeName(name){ G.named=G.named===name?null:name; renderJournal(); say(G.named?`You write "${G.named}" in the journal. Now get out by the front door.`:'You rub the name out.',4); }
+function leaveHouse(){ if(!G||G.over) return; $('ovJournal').hidden=true; endRound(G.named?(G.named===G.ghost.n?'right':'wrong'):'fled',G.named); }
 
 // ---------- End of round ----------
 function die(){ G.dead=true; setTimeout(()=>endRound('dead'),900); G.over=true; }
@@ -325,9 +340,9 @@ function endRound(kind,name){
   const truth=`It was a <b>${G.ghost.n}</b> in the ${G.room.toLowerCase()}.`;
   const evPay=Object.keys(G.found).length*20;
   if(kind==='right'){ cls='won'; const bonus=Math.round(G.patience/G.patienceMax*40); pay=100+bonus+evPay; title='Named, and bound.';
-    body=`${truth} You called it in ${Math.round(G.t)} seconds. The agency pays $100, $${evPay} for evidence, and $${bonus} for leaving early.`; }
+    body=`${truth} You were out of the door in ${Math.round(G.t)} seconds. The agency pays $100, $${evPay} for evidence, and $${bonus} for leaving early.`; }
   else if(kind==='wrong'){ pay=evPay; title='You named the wrong thing.'; body=`${truth} You said ${name}. The ${G.ghost.n} laughed when you left. The agency pays $${evPay} for the evidence you did log.`; }
-  else if(kind==='fled'){ pay=evPay; title='You fled.'; body=`${truth} You kept your skin, your tools, and $${evPay} for the evidence you logged.`; }
+  else if(kind==='fled'){ pay=evPay; title='You fled.'; body=`${truth} You went out of the front door with no name in the journal. You kept your skin, your tools, and $${evPay} for the evidence you logged.`; }
   else { cls='dead'; title='You died.'; body=`${truth} It caught you in the ${roomAt(Math.floor(G.player.x),Math.floor(G.player.y)).toLowerCase()} after ${Math.round(G.t)} seconds. The agency recovers your instruments. Your salt and charms are gone.`;
     S.owned.salt=0; S.owned.charm=0; }
   if(kind!=='dead'){ S.owned.salt=S.uses.salt; S.owned.charm=S.uses.charm; }

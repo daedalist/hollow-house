@@ -8,6 +8,18 @@ let cur=MARROW_LANE;
 export const house=()=>cur;
 export function setHouse(h){ cur=h; }
 
+// The front door is the outer-wall tile directly below the start tile. It stays a wall on the map
+// (the ghost cannot path through it); the player leaves by pushing against it.
+export const frontDoorOf=h=>[h.start[0],h.start[1]+1];
+export const frontDoor=()=>frontDoorOf(cur);
+// True while a player at (px,py) with half-width r is pressed against the front door of h and
+// pushing mostly downward into it (dx,dy is the raw movement input).
+export function pushingFrontDoor(h,px,py,dx,dy,r=0.3){
+  const [fx,fy]=frontDoorOf(h);
+  return dy>0 && dy>=Math.abs(dx) && Math.floor(px)===fx && Math.floor(py)===fy-1 && py+r>=fy-0.08;
+}
+export const EXIT_HOLD=0.6; // seconds of pushing before the door gives
+
 export const isWallIn=(h,x,y)=> x<0||y<0||x>=h.w||y>=h.h||h.map[y][x]==='#';
 export const isWall=(x,y)=> isWallIn(cur,x,y);
 export const isDoor=(x,y)=> cur.map[y] && cur.map[y][x]==='D';

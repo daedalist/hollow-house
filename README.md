@@ -28,6 +28,7 @@ Every push to `main` runs lint, tests and build, then publishes `dist/` to GitHu
 - Move: WASD / arrows, or drag on the house on a touch screen
 - Use the equipped tool, or hide in a closet: `E` / USE
 - Journal: `J` · Select tools: `1`–`8`
+- Leave: write a name in the journal (or don't), then walk into the front door and keep pushing
 
 Eight ghosts, six kinds of evidence; each ghost leaves exactly three. What a ghost does not leave is evidence too.
 
